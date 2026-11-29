@@ -3,6 +3,7 @@ import re
 from typing import Tuple, List, Iterable, Optional, Set
 from xml.etree import ElementTree as ET
 
+from furigana.backends import BackendLike
 from furigana.furigana import create_furigana_html
 
 from furiganalyse.params import FuriganaMode
@@ -11,15 +12,21 @@ NAMESPACE = "{http://www.w3.org/1999/xhtml}"
 
 
 def process_html(
-    inputfile: str, mode: FuriganaMode, exclude_words: Optional[Set[str]] = None
+    inputfile: str,
+    mode: FuriganaMode,
+    exclude_words: Optional[Set[str]] = None,
+    backend: BackendLike = "mecab",
 ) -> ET.ElementTree:
     tree = ET.parse(inputfile)
-    process_tree(tree, mode, exclude_words)
+    process_tree(tree, mode, exclude_words, backend=backend)
     return tree
 
 
 def process_tree(
-    tree: ET.ElementTree, mode: FuriganaMode, exclude_words: Optional[Set[str]] = None
+    tree: ET.ElementTree,
+    mode: FuriganaMode,
+    exclude_words: Optional[Set[str]] = None,
+    backend: BackendLike = "mecab",
 ):
     parent_map = dict((c, p) for p in tree.iter() for c in p)
 
@@ -31,10 +38,10 @@ def process_tree(
         for p in ps:
             # Exclude ruby related tags, we don't want to override them (unless we have removed them before)
             if not inside_ruby_subtag(p, parent_map):
-                logging.debug(f">>> BEFORE {p.tag} > '{p.text}' {list(p)} '{p.tail}'")
-                process_head(p, exclude_words)
-                process_tail(p, parent_map[p], exclude_words)
-                logging.debug(f">>> AFTER  {p.tag} > '{p.text}' {list(p)} '{p.tail}'")
+                logging.debug(">>> BEFORE %s > '%s' %s '%s'", p.tag, p.text, list(p), p.tail)
+                process_head(p, exclude_words, backend=backend)
+                process_tail(p, parent_map[p], exclude_words, backend=backend)
+                logging.debug(">>> AFTER  %s > '%s' %s '%s'", p.tag, p.text, list(p), p.tail)
 
         # Add the namespace to our new elements
         elems = tree.findall('.//{}*')
@@ -88,7 +95,11 @@ def remove_existing_furigana(tree: ET.ElementTree, parent_map: dict):
         parent_elem.remove(elem)
 
 
-def process_head(elem: ET.Element, exclude_words: Optional[Set[str]] = None):
+def process_head(
+    elem: ET.Element,
+    exclude_words: Optional[Set[str]] = None,
+    backend: BackendLike = "mecab",
+):
     """
     Process the text that is before the children of the given element.
     """
@@ -98,7 +109,9 @@ def process_head(elem: ET.Element, exclude_words: Optional[Set[str]] = None):
     text = elem.text.strip()
     if contains_kanji(text):
 
-        head, children, tail = create_parsed_furigana_html(text, exclude_words)
+        head, children, tail = create_parsed_furigana_html(
+            text, exclude_words, backend=backend
+        )
 
         # Replace the original text by the ruby childs "head"
         elem.text = head
@@ -109,7 +122,10 @@ def process_head(elem: ET.Element, exclude_words: Optional[Set[str]] = None):
 
 
 def process_tail(
-    elem: ET.Element, parent_elem: ET.Element, exclude_words: Optional[Set[str]] = None
+    elem: ET.Element,
+    parent_elem: ET.Element,
+    exclude_words: Optional[Set[str]] = None,
+    backend: BackendLike = "mecab",
 ):
     """
     Process the text that is before the children of the given element.
@@ -120,7 +136,9 @@ def process_tail(
     text = elem.tail.strip()
     if contains_kanji(text):
 
-        head, children, tail = create_parsed_furigana_html(text, exclude_words)
+        head, children, tail = create_parsed_furigana_html(
+            text, exclude_words, backend=backend
+        )
 
         # Replace the original tail by the rubys "head"
         elem.tail = head
@@ -132,13 +150,17 @@ def process_tail(
 
 
 def create_parsed_furigana_html(
-    text: str, exclude_words: Optional[Set[str]] = None
+    text: str,
+    exclude_words: Optional[Set[str]] = None,
+    backend: BackendLike = "mecab",
 ) -> Tuple[str, List[ET.Element], str]:
     """
     Generate the furigana and return it parsed: "head" text, <ruby> children, "tail" text.
     """
     try:
-        new_text = create_furigana_html(text, exclude_words=exclude_words)
+        new_text = create_furigana_html(text, exclude_words=exclude_words, backend=backend)
+    except (ImportError, ValueError, TypeError):
+        raise
     except Exception:
         logging.warning("Something wrong happened when retrieving furigana for '%s'", text)
         new_text = text
@@ -147,7 +169,7 @@ def create_parsed_furigana_html(
     try:
         elem = ET.fromstring(f"""<p>{new_text}</p>""")
     except ET.ParseError:
-        logging.error(f"XML parsing failed for {new_text}, which was generated from: {text}")
+        logging.error("XML parsing failed for %s, which was generated from: %s", new_text, text)
         raise
 
     # Return the parts that will need to be integrated in the XML tree

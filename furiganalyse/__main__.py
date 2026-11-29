@@ -11,12 +11,24 @@ import typer
 from furiganalyse.apkg_format import generate_anki_deck
 from furiganalyse.epub_format import process_epub_file, write_epub_archive
 from furiganalyse.known_words import load_word_list, load_word_list_from_path
-from furiganalyse.params import FuriganaMode, OutputFormat, WritingMode
+from furiganalyse.params import (
+    Backend,
+    FuriganaMode,
+    OutputFormat,
+    SudachiDictType,
+    SudachiSplitMode,
+    WritingMode,
+    build_backend,
+    get_default_backend,
+    get_default_sudachi_dict_type,
+    get_default_sudachi_split_mode,
+)
 from furiganalyse.txt_format import write_txt_archive, concat_txt_files
 
 logging.basicConfig(level=logging.INFO)
 
 SUPPORTED_INPUT_EXTS = {".epub", ".azw3", ".mobi", ".txt", ".html"}
+
 
 def main(
     inputfile: str,
@@ -27,7 +39,24 @@ def main(
     known_words_list: Optional[str] = None,
     custom_word_list_path: Optional[str] = None,
     custom_word_list_limit: Optional[int] = None,
+    backend: Optional[Backend] = None,
+    sudachi_dict_type: Optional[SudachiDictType] = None,
+    sudachi_split_mode: Optional[SudachiSplitMode] = None,
 ):
+    resolved_backend_enum = backend if backend is not None else get_default_backend()
+    resolved_dict_type = (
+        sudachi_dict_type if sudachi_dict_type is not None else get_default_sudachi_dict_type()
+    )
+    resolved_split_mode = (
+        sudachi_split_mode if sudachi_split_mode is not None else get_default_sudachi_split_mode()
+    )
+    resolved_backend = build_backend(
+        resolved_backend_enum,
+        sudachi_dict_type=resolved_dict_type,
+        sudachi_split_mode=resolved_split_mode,
+    )
+    logging.info("Using tokenizer backend: %s", resolved_backend_enum.value)
+
     # Load the known words list if specified (custom path takes precedence)
     exclude_words = None
     if custom_word_list_path:
@@ -51,7 +80,12 @@ def main(
 
         logging.info("Processing the files ...")
         process_epub_file(
-            unzipped_input_fpath, furigana_mode, writing_mode, output_format, exclude_words
+            unzipped_input_fpath,
+            furigana_mode,
+            writing_mode,
+            output_format,
+            exclude_words,
+            backend=resolved_backend,
         )
 
         logging.info("Creating the output file ...")

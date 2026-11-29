@@ -37,6 +37,16 @@ Using Docker to create a container with all the dependencies and dictionaries (t
 ```bash
 docker compose build
 ```
+The `Dockerfile` provides two build targets — `mecab` (MeCab + mecab-ipadic-neologd, default) and `sudachi` (lightweight SudachiPy image without system MeCab/NEologd):
+```bash
+# Lightweight SudachiPy image (core dictionary by default)
+docker build --target sudachi -t furiganalyse:sudachi .
+# Or choose another Sudachi dictionary size ("small", "core", "full"):
+docker build --target sudachi --build-arg SUDACHI_DICT_TYPE=small -t furiganalyse:sudachi-small .
+
+# MeCab + mecab-ipadic-neologd image (default target)
+docker build --target mecab -t furiganalyse:latest .
+```
 Or grab the latest prebuilt image:
 ```bash
 docker pull itsupera/furiganalyse:latest
@@ -54,6 +64,11 @@ Then open http://127.0.0.1:5000 in your web browser
 # Run this from the directory your ebook (for example "book.epub") is in
 docker run -v $PWD:/workspace --entrypoint=python3 furiganalyse:latest \
     -m furiganalyse /workspace/book.epub /workspace/book_with_furigana.epub
+
+# Using the SudachiPy backend (with optional dictionary type and split mode A/B/C)
+docker run -v $PWD:/workspace --entrypoint=python3 furiganalyse:sudachi \
+    -m furiganalyse /workspace/book.epub /workspace/book_with_furigana.epub \
+    --backend sudachi --sudachi-dict-type core --sudachi-split-mode C
 ```
 
 ### Calling the API
@@ -65,6 +80,11 @@ curl -v -XPOST http://127.0.0.1/submit \
     -F writing_mode="horizontal-tb" \
     -F of="epub" \
     -F redirect=false
+
+# Optional backend parameters (defaults to FURIGANALYSE_BACKEND or "mecab"):
+#   -F backend="sudachi"
+#   -F sudachi_dict_type="core"      # small | core | full
+#   -F sudachi_split_mode="C"        # A | B | C
 
 # Response will look like this:
 # {"uid":"<job-id>"}
@@ -88,4 +108,9 @@ Local development setup
 Install python and poetry, (optionally) create a virtual environment, and install the dependencies:
 ```bash
 poetry install
+# To also enable the SudachiPy backend:
+poetry install --extras sudachi
+# Or choose another Sudachi dictionary size:
+# poetry install --extras sudachi-small
+# poetry install --extras sudachi-full
 ```
