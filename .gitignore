@@ -49,3 +49,8 @@ sample_data/
 CLAUDE.md
 GEMINI.md
 AGENTS.md
+
+# Local / temporary files
+.env
+/tmp_*/
+/furigana_wikipedia.html
