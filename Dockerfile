@@ -10,6 +10,9 @@ RUN apt-get update && apt-get install -y \
   pandoc calibre \
   && rm -rf /var/lib/apt/lists/*
 
+# Unprivileged user to run the app, as it processes untrusted files
+RUN useradd --create-home --uid 1000 app
+
 WORKDIR /workdir
 
 # ----------------------------------------------------------------------------
@@ -30,6 +33,8 @@ COPY assets assets
 
 ENV FURIGANALYSE_BACKEND=sudachi
 ENV FURIGANALYSE_SUDACHI_DICT_TYPE=${SUDACHI_DICT_TYPE}
+
+USER app
 
 EXPOSE 5000
 
@@ -65,6 +70,8 @@ COPY furiganalyse furiganalyse
 COPY assets assets
 
 ENV FURIGANALYSE_BACKEND=mecab
+
+USER app
 
 EXPOSE 5000
 

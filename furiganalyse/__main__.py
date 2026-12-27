@@ -10,6 +10,7 @@ import typer
 
 from furiganalyse.apkg_format import generate_anki_deck
 from furiganalyse.epub_format import process_epub_file, write_epub_archive
+from furiganalyse.html_input import convert_untrusted_html_to_epub
 from furiganalyse.known_words import load_word_list, load_word_list_from_path
 from furiganalyse.params import (
     Backend,
@@ -128,7 +129,7 @@ def convert_inputfile_if_not_epub(inputfile, ext, td):
     logging.info(f"Convert {ext.lstrip('.').upper()} to EPUB first ...")
     tmpfilepath = os.path.join(td, "tmp.epub")
     if ext == ".html":
-        pypandoc.convert_file(inputfile, 'epub', outputfile=tmpfilepath)
+        convert_untrusted_html_to_epub(inputfile, tmpfilepath)
     else:
         capybre.convert(inputfile, tmpfilepath, as_ext='epub', suppress_output=False)
     return tmpfilepath

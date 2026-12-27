@@ -82,9 +82,9 @@ def validate_word_list_file(contents: bytes) -> tuple[bool, str]:
 @app.get("/", response_class=HTMLResponse)
 def get_root(request: Request):
     return templates.TemplateResponse(
+        request,
         "upload.html",
         {
-            "request": request,
             "supported_input_exts": SUPPORTED_INPUT_EXTS,
             "known_words_lists": list_available_word_lists(),
         },
@@ -172,7 +172,7 @@ async def task_handler(
 
 @app.get("/jobs/{uid}", response_class=HTMLResponse)
 def get_download(request: Request, uid: UUID):
-    return templates.TemplateResponse("download.html", {"request": request, "uid": uid})
+    return templates.TemplateResponse(request, "download.html", {"uid": uid})
 
 
 def furiganalyse_task(

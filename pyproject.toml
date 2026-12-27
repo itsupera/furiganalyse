@@ -9,9 +9,10 @@ readme = "README.md"
 [tool.poetry.dependencies]
 python = "^3.10"
 typer = "^0.20.1"
-fastapi = "^0.124.4"
+fastapi = ">=0.124.4,<1.0"
+starlette = "^1.3.1"
 uvicorn = "^0.33.0"
-python-multipart = "^0.0.22"
+python-multipart = ">=0.0.31,<0.1"
 Jinja2 = "^3.1.6"
 furigana = { git = "https://github.com/itsupera/furigana.git", tag = "v0.6" }
 genanki = { git = "https://github.com/kerrickstaley/genanki", tag="v0.13.0" }
@@ -29,7 +30,8 @@ sudachi-full = ["sudachipy", "sudachidict-full"]
 
 [tool.poetry.group.dev.dependencies]
 ruff = "^0.5.1"
-pytest = "^8.2.2"
+pytest = "^9.0.3"
+httpx = "^0.28.1"
 
 [build-system]
 requires = ["poetry-core"]
