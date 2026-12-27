@@ -1,6 +1,5 @@
 import logging
 import os
-import zipfile
 from tempfile import TemporaryDirectory
 from typing import Optional
 
@@ -9,6 +8,7 @@ import pypandoc
 import typer
 
 from furiganalyse.apkg_format import generate_anki_deck
+from furiganalyse.archive import safe_extract
 from furiganalyse.epub_format import process_epub_file, write_epub_archive
 from furiganalyse.html_input import convert_untrusted_html_to_epub
 from furiganalyse.known_words import load_word_list, load_word_list_from_path
@@ -76,8 +76,7 @@ def main(
         unzipped_input_fpath = os.path.join(td, "unzipped")
 
         logging.info("Extracting the archive ...")
-        with zipfile.ZipFile(inputfile, 'r') as zip_ref:
-            zip_ref.extractall(unzipped_input_fpath)
+        safe_extract(inputfile, unzipped_input_fpath)
 
         logging.info("Processing the files ...")
         process_epub_file(
@@ -109,6 +108,10 @@ def main(
             pypandoc.convert_file(tmpfilepath, 'html', outputfile=outputfile)
         else:
             raise ValueError("Invalid writing mode")
+
+        # Calibre failures are not reported by capybre, e.g. when it runs out of memory
+        if not os.path.isfile(outputfile):
+            raise RuntimeError(f"Conversion to {output_format.value} failed, no output file was created")
 
 
 def convert_inputfile_if_not_epub(inputfile, ext, td):

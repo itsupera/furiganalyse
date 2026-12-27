@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "furiganalyse"
-version = "0.7.9"
+version = "0.7.10"
 description = "Annotate Japanese ebooks with furigana"
 authors = ["Itsupera <itsupera@gmail.com>"]
 license = "MIT license"
