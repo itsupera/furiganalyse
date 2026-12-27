@@ -6,12 +6,11 @@ import random
 import shutil
 import string
 import traceback
-from concurrent.futures.process import ProcessPoolExecutor
 from pathlib import Path
 from typing import Dict, Optional
 from uuid import UUID, uuid4
 
-from fastapi import BackgroundTasks, File, Form, FastAPI, Request, status, UploadFile
+from fastapi import BackgroundTasks, Depends, File, Form, FastAPI, HTTPException, Request, status, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -19,6 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.cors import CORSMiddleware
 
 from furiganalyse.__main__ import main, SUPPORTED_INPUT_EXTS
+from furiganalyse.job_runner import get_job_timeout, run_job
 from furiganalyse.known_words import list_available_word_lists
 from furiganalyse.params import (
     Backend,
@@ -37,6 +37,14 @@ class Job(BaseModel):
 
 
 jobs: Dict[UUID, Job] = {}
+
+# Jobs waiting or running, with the client who submitted each of them
+pending_jobs: Dict[UUID, str] = {}
+MAX_PENDING_JOBS = int(os.environ.get("FURIGANALYSE_MAX_PENDING_JOBS", 20))
+MAX_PENDING_JOBS_PER_CLIENT = int(os.environ.get("FURIGANALYSE_MAX_PENDING_JOBS_PER_CLIENT", 2))
+
+# Conversions are CPU-bound
+running_jobs_semaphore = asyncio.Semaphore(os.cpu_count() or 1)
 
 
 templates = Jinja2Templates(directory="./furiganalyse/templates")
@@ -91,6 +99,29 @@ def get_root(request: Request):
     )
 
 
+def get_client(request: Request) -> str:
+    # X-Real-IP is set by our reverse proxy, which must be the only way to reach this app from the outside
+    return request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")
+
+
+def check_pending_jobs(client: str = Depends(get_client)) -> str:
+    """
+    Refuse new jobs when too many are already waiting or running, so that nobody can clog the queue.
+    """
+    if list(pending_jobs.values()).count(client) >= MAX_PENDING_JOBS_PER_CLIENT:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"You already have {MAX_PENDING_JOBS_PER_CLIENT} conversions in progress, "
+            "please try again once one of them is done.",
+        )
+    if len(pending_jobs) >= MAX_PENDING_JOBS:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Too many conversions are in progress, please try again later.",
+        )
+    return client
+
+
 @app.post("/submit")
 async def task_handler(
     background_tasks: BackgroundTasks,
@@ -105,6 +136,7 @@ async def task_handler(
     sudachi_dict_type: Optional[SudachiDictType] = Form(default=None),
     sudachi_split_mode: Optional[SudachiSplitMode] = Form(default=None),
     redirect: bool = Form(default=True),
+    client: str = Depends(check_pending_jobs),
 ):
     new_task = Job()
     jobs[new_task.uid] = new_task
@@ -148,6 +180,7 @@ async def task_handler(
             with open(custom_word_list_path, 'wb') as f:
                 f.write(word_list_contents)
 
+    pending_jobs[new_task.uid] = client
     background_tasks.add_task(
         start_furiganalyse_task,
         new_task.uid,
@@ -240,16 +273,6 @@ def get_file(uid: UUID):
     return FileResponse(path=file_path, filename=filename)
 
 
-@app.on_event("startup")
-async def startup_event():
-    app.state.executor = ProcessPoolExecutor()
-
-
-@app.on_event("shutdown")
-async def on_shutdown():
-    app.state.executor.shutdown()
-
-
 OUTPUT_FORMAT_TO_EXTENSION = {
     OutputFormat.epub: ".epub",
     OutputFormat.mobi: ".mobi",
@@ -299,9 +322,11 @@ def cleanup_output_folder(force: bool = False):
         return
 
     for path, size in path_and_sizes:
-        logging.info(f"Removing {path} to free up space")
-
         uid = UUID(os.path.basename(path))
+        if uid in pending_jobs:
+            continue
+
+        logging.info(f"Removing {path} to free up space")
         if uid in jobs:
             logging.info(f"Deleting associated job {uid}")
             del jobs[uid]
@@ -312,15 +337,21 @@ def cleanup_output_folder(force: bool = False):
             break
 
 
-async def run_in_process(fn, *args):
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(app.state.executor, fn, *args)  # wait and return result
-
-
-async def start_furiganalyse_task(uid: UUID, *args) -> None:
+async def start_furiganalyse_task(uid: UUID, task_folder: str, filename: str, output_format: str, *args) -> None:
+    job = jobs[uid]
     try:
-        jobs[uid].result = await run_in_process(furiganalyse_task, *args)
-        jobs[uid].status = "complete"
-    except:
-        logging.error(f"Error occured for job {uid}")
-        jobs[uid].status = "error"
+        async with running_jobs_semaphore:
+            await run_job(
+                furiganalyse_task,
+                (task_folder, filename, output_format, *args),
+                temp_folder=os.path.join(task_folder, "tmp"),
+                timeout=get_job_timeout(),
+            )
+        output_filename = generate_output_filename(filename, output_format)
+        job.result = encode_filepath(os.path.join(task_folder, output_filename))
+        job.status = "complete"
+    except Exception as e:
+        logging.error("Error occured for job %s: %s", uid, e)
+        job.status = "error"
+    finally:
+        pending_jobs.pop(uid, None)
